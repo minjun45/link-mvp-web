@@ -117,7 +117,7 @@ test('SQLite handles an actual writer lock and rejects an unsupported schema', (
   expect(() => new PaymentDatabase(path)).toThrow('Unsupported payment database schema');
 }, 7500);
 
-test('can only stamp QA metadata in the approved Vercel Production target', () => {
+test.each(['main', 'feature/kakaopay-test-payment'])('requires the QA Production target and valid origins on %s', branch => {
   const dir = scratch();
   mkdirSync(join(dir, 'static'));
   const filename = join(dir, 'static/index.html');
@@ -125,13 +125,13 @@ test('can only stamp QA metadata in the approved Vercel Production target', () =
   writeFileSync(filename, normal);
   for (const scope of [
     { VERCEL_ENV: 'preview' },
-    { VERCEL_GIT_COMMIT_REF: 'main' },
     { VERCEL_PROJECT_PRODUCTION_URL: 'link-mvp-web.vercel.app' },
     { VERCEL_PROJECT_PRODUCTION_URL: '' },
+    { LINK_QA_ORIGIN: 'https://link-mvp-web.vercel.app', VERCEL_PROJECT_PRODUCTION_URL: 'link-mvp-web.vercel.app' },
     { LINK_QA_RENDER_ORIGIN: '' },
   ]) {
     const run = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/qa-vercel.ts', dir], {
-      env: { ...process.env, ...vercel, ...scope }, timeout: 5000, encoding: 'utf8',
+      env: { ...process.env, ...vercel, VERCEL_GIT_COMMIT_REF: branch, ...scope }, timeout: 5000, encoding: 'utf8',
     });
     expect(run.status).toBe(1);
     expect(readFileSync(filename, 'utf8')).toBe(normal);
@@ -139,14 +139,28 @@ test('can only stamp QA metadata in the approved Vercel Production target', () =
   }
 });
 
-test('generates a QA-only v3 output with a fixed rewrite and no backend credentials', () => {
+test.each(['feature/other', '', 'refs/heads/main'])('cannot stamp QA metadata on branch %j', branch => {
+  const dir = scratch();
+  mkdirSync(join(dir, 'static'));
+  const filename = join(dir, 'static/index.html');
+  const normal = '<html><head></head><body></body></html>';
+  writeFileSync(filename, normal);
+  const run = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/qa-vercel.ts', dir], {
+    env: { ...process.env, ...vercel, VERCEL_GIT_COMMIT_REF: branch }, timeout: 5000, encoding: 'utf8',
+  });
+  expect(run.status).toBe(1);
+  expect(readFileSync(filename, 'utf8')).toBe(normal);
+  expect(existsSync(join(dir, 'config.json'))).toBe(false);
+});
+
+test.each(['main', 'feature/kakaopay-test-payment'])('generates the QA-only v3 output without backend credentials on %s', branch => {
   const dir = scratch();
   mkdirSync(join(dir, 'static'));
   const filename = join(dir, 'static/index.html');
   writeFileSync(filename, '<html><head></head><body></body></html>');
   const fake = environment();
   const run = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/qa-vercel.ts', dir], {
-    env: { ...process.env, ...fake, ...vercel }, timeout: 5000, encoding: 'utf8',
+    env: { ...process.env, ...fake, ...vercel, VERCEL_GIT_COMMIT_REF: branch }, timeout: 5000, encoding: 'utf8',
   });
   expect(run.status).toBe(0);
   const page = readFileSync(filename, 'utf8');

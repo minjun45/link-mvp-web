@@ -35,11 +35,17 @@ test('entry screen offers real discovery and demo as separate actions', () => {
 
 test('Bluetooth guidance explains the browser window before offering to open it', () => {
   const html = render('BLE_GUIDE');
-  expect(html).toContain('방문한 매장의 기기를 선택해 주세요');
-  expect(html).toContain('다음 화면에서 매장 이름과 주소를 확인할 수 있어요');
-  expect(html).toContain('창을 닫고 ‘매장 이름으로 찾기’');
+  expect(html).toContain('아래 ‘페어링’ 버튼을 눌러 주세요');
+  expect(html).toContain('‘선택됨’은 읽히지 않지만, 연결되면 고른 매장을 바로 알려 드려요');
   expect(buttonTexts(html)).toEqual(expect.arrayContaining(['기기 선택 창 열기', '매장 이름으로 찾기']));
   expect(html).not.toContain('주변 매장을 찾고 있어요');
+});
+
+test('store confirmation names the beacon chosen in the Bluetooth window', () => {
+  const store = catalog.stores[0];
+  const chosen = { found: [store], selectedStoreId: store.id };
+  expect(render('V5-03', { ...chosen, discovery: 'ble' })).toContain(`선택한 기기: ${store.beaconName}`);
+  expect(render('V5-03', { ...chosen, discovery: 'demo' })).not.toContain('선택한 기기');
 });
 
 test('only the demo scanner displays and announces its eight-second wait', () => {

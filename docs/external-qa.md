@@ -8,7 +8,7 @@
 | --- | --- |
 | 워크스페이스 | Hobby |
 | 서비스 | Web Service, 권장 표시 이름 `link-kakaopay-qa` |
-| 저장소와 브랜치 | `minjun45/link-mvp-web`, 승인된 `feature/kakaopay-test-payment` 커밋 |
+| 저장소와 브랜치 | `minjun45/link-mvp-web`. 전환 전 `feature/kakaopay-test-payment`, 전환 후 `main`의 검증된 커밋 |
 | 런타임과 리전 | Native Node, Singapore |
 | 인스턴스 | Starter 한 개 |
 | 루트 디렉터리 | 저장소 루트 |
@@ -49,14 +49,14 @@
 1. 외부 QA에 적합한 Vercel 팀 플랜과 GitHub 연결 권한을 확인합니다. Hobby는 개인·비상업용에 한정됩니다. 팀 플랜이나 비용 승인이 필요하면 프로젝트 생성 전에 확인합니다.
 2. Vercel의 **Add New → Project → Import Git Repository**에서 같은 공개 저장소를 새 프로젝트로 가져옵니다. 기본 `main` 브랜치의 일반 빌드 `npm run build`와 출력 `dist`로 먼저 배포합니다. 첫 배포는 모의 결제이며, **Settings → Domains**에서 새 프로젝트의 기본 Production `.vercel.app` HTTPS 주소를 확인합니다. 기존 LINK 프로젝트의 설정은 유지합니다.
 3. Render에서 **New → Web Service**를 열어 위 설정과 승인된 기능 브랜치를 사용합니다. `LINK_QA_ORIGIN`에 앞에서 확인한 Vercel 주소를 입력하고 개발 키와 무작위 QA 접근 키를 대시보드에 직접 입력합니다. 영속 디스크를 연결하고 **Manual Deploy → Deploy a specific commit**으로 승인된 전체 SHA를 선택합니다. 진행이 완료되면 실제 `onrender.com` 주소와 `/healthz`의 HTTP 200을 확인합니다.
-4. 새 Vercel 프로젝트의 **Settings → Environments → Production → Branch Tracking**에서 `feature/kakaopay-test-payment`를 선택합니다. **Build and Deployment**에서 Framework Preset **Other**, Node **24.x**, Install Command `npm ci`, Build Command `npm run qa:vercel`, Output Directory 오버라이드 비활성으로 설정합니다. 설정 저장 뒤에도 최종 QA 빌드를 시작하기 전에 아래 두 값이 준비되어 있어야 합니다. Build Output API가 `.vercel/output`을 사용합니다.
+4. 새 Vercel 프로젝트의 **Settings → Environments → Production → Branch Tracking**에서 현재 운영 단계의 브랜치를 선택합니다. 전환 전에는 `feature/kakaopay-test-payment`, 전환 후에는 `main`을 사용합니다. **Build and Deployment**에서 Framework Preset **Other**, Node **24.x**, Install Command `npm ci`, Build Command `npm run qa:vercel`, Output Directory 오버라이드 비활성으로 설정합니다. 설정 저장 뒤에도 최종 QA 빌드를 시작하기 전에 아래 두 값이 준비되어 있어야 합니다. Build Output API가 `.vercel/output`을 사용합니다.
 
    | Vercel 설정 이름 | 값 |
    | --- | --- |
    | `LINK_QA_ORIGIN` | QA 프로젝트에 지정된 고정 HTTPS origin. Render에 입력한 값과 동일 |
    | `LINK_QA_RENDER_ORIGIN` | 해당 Render Web Service에 부여된 `onrender.com` HTTPS origin |
 
-5. 두 값은 이 QA 프로젝트의 **Production** 환경에만 설정하고 **Automatically expose System Environment Variables**를 켭니다. QA 빌드는 Production 여부, Git 브랜치, Vercel의 Production 도메인과 `LINK_QA_ORIGIN`이 일치하는지 확인한 뒤에만 산출물을 생성합니다. **Deployments → Create Deployment**에서 승인된 SHA를 가리키는 `feature/kakaopay-test-payment` 브랜치를 선택해 Production 대상으로 배포합니다. 최초 연결에서는 양쪽 배포 SHA를 확인합니다. 이후 백엔드만 업데이트할 때는 기존 Vercel 빌드를 그대로 사용할 수 있습니다. 새 시크릿 창에서 비공개 모드는 접속 키 화면, 공개 모드는 주문 화면으로 연결되는지 확인합니다.
+5. 두 값은 이 QA 프로젝트의 **Production** 환경에만 설정하고 **Automatically expose System Environment Variables**를 켭니다. QA 빌드는 Production 여부, Git 브랜치, Vercel의 Production 도메인과 `LINK_QA_ORIGIN`이 일치하는지 확인한 뒤에만 산출물을 생성합니다. **Deployments → Create Deployment**에서 운영 브랜치의 승인된 SHA를 선택해 Production 대상으로 배포합니다. 최초 연결에서는 양쪽 배포 SHA를 확인합니다. 이후 백엔드만 업데이트할 때는 기존 Vercel 빌드를 그대로 사용할 수 있습니다. 새 시크릿 창에서 비공개 모드는 접속 키 화면, 공개 모드는 주문 화면으로 연결되는지 확인합니다.
 6. 카카오페이 개발자센터의 같은 테스트 애플리케이션에 정확한 QA HTTPS 웹 origin을 등록합니다. 서버가 그 origin 아래 성공·취소·실패 복귀 경로를 생성하므로 복귀 시 도메인과 쿠키를 확인합니다. 모바일 브리지에서 돌아오지 않으면 결제를 시작한 브라우저 탭에서 안내를 따릅니다.
 
 `/api/*`, `/checkout/*`, `/return/*`와 QA 접속·복귀 안내를 Render로 전달하는 규칙을 정적 산출물 라우팅 앞에 둡니다. 결제 응답은 캐시를 금지하고 같은 출처의 호스트 전용 쿠키를 사용합니다. Render는 설정된 두 호스트와 고정 QA Origin을 확인하며 전달된 프록시 헤더로 복귀 URL이나 권한을 결정하지 않습니다. [Vercel 외부 Rewrite](https://vercel.com/docs/routing/rewrites) · [Build Output API 설정](https://vercel.com/docs/build-output-api/configuration) · [Vercel Git 배포](https://vercel.com/docs/deployments/git) · [Vercel 시스템 환경변수](https://vercel.com/docs/environment-variables/system-environment-variables) · [Vercel 배포 보호](https://vercel.com/docs/deployment-protection) · [Vercel Hobby 이용약관](https://vercel.com/legal/terms) · [카카오페이 연동 가이드](https://developers.kakaopay.com/docs/payment/online/common)
@@ -79,9 +79,22 @@ LINK는 같은 탭에서 PC·모바일에 해당하는 카카오페이 URL로 �
 
 결제창을 열기 전이나 미승인 상태로 LINK에 돌아온 뒤 **장바구니로 돌아가기**를 선택하면 서버가 공급자 상태를 다시 확인합니다. 승인 시도와 주문이 없는 미승인 거래만 종료한 뒤 장바구니를 엽니다. 기존 결제의 요청 키·거래 기록은 남으며 새 결제 버튼을 눌러야 새 거래가 시작됩니다. 결제 종료 옵션은 새 Render가 배포된 뒤 표시됩니다. 카카오페이 환불 API 호출은 발생하지 않습니다.
 
-## 배포 순서
+## main 기반 운영으로 전환
 
-신규 QA 결제 시작을 잠시 보류하고 진행 중인 거래부터 확인합니다. 기능 브랜치 푸시로 QA Vercel이 먼저 자동 배포됩니다. 새 번들을 확인한 뒤 Render에서 같은 커밋을 지정해 기존 디스크와 설정으로 배포합니다. 두 배포가 확인되면 기존 탭을 새로고침하고 브라우저 저장값·쿠키를 보존한 채 주문 복구와 픽업을 확인한 뒤 새 결제를 재개합니다.
+| 서비스 | 현재 전환 기간 | 전환 완료 후 |
+| --- | --- | --- |
+| 기존 Vercel `link-mvp-web` | `main`, `npm run build`, 모의 결제 | 같은 프로젝트와 일반 빌드 유지 |
+| QA Vercel `link-external-qa` | `feature/kakaopay-test-payment`, `npm run qa:vercel` | `main`, 같은 QA 빌드와 HTTPS 주소 |
+| Render `link-kakaopay-qa` | `feature/kakaopay-test-payment`, 수동 배포 | `main`의 검증된 SHA 수동 배포, `npm run qa:render` |
+
+QA 빌드는 전환 기간에 `main`과 `feature/kakaopay-test-payment`만 허용합니다. 두 브랜치 모두 별도 QA 프로젝트의 Production 및 일치하는 QA 도메인이 필요합니다. 현재 기능 브랜치에 푸시하면 QA Vercel이 자동 배포될 수 있습니다. 이전 Render가 응답에 장바구니 복귀 기능을 제공하지 않으면 해당 버튼이 표시되지 않습니다. 지원되는 기존 결제와 주문 조회는 같은 거래로 이어집니다.
+
+1. PR #15 병합 후 최신 `main`의 검증된 SHA와 현재 양쪽 배포 SHA를 기록합니다. 신규 QA 주문 시작을 잠시 보류하고 진행 중인 거래를 원래 브라우저에서 확인합니다. 브라우저 저장값과 쿠키를 보존합니다.
+2. Render의 **Auto Deploy**가 **Off**인지 확인하고 대상 브랜치를 `main`으로 변경합니다. 설정 저장이 배포를 시작하는지 확인하고 **Manual Deploy → Deploy a specific commit**으로 검증된 `main` SHA를 배포합니다. 기존 디스크·SQLite 경로·환경변수·테스트 CID를 유지합니다. Render의 배포 SHA와 `/healthz` 응답으로 기동을 확인합니다.
+3. 팀장이 QA Vercel의 **Production → Branch Tracking**을 `main`으로 변경합니다. 자동 배포가 생성되면 해당 SHA와 Production 도메인을 확인합니다. 자동 배포가 없으면 같은 검증 SHA의 Production 배포를 시작합니다. 기존 모의 결제 Vercel 설정은 그대로 유지합니다.
+4. QA 사이트에서 원래 브라우저의 미확정 결제를 조회하고 장바구니 복귀·주문번호·픽업을 확인합니다. 기존 사이트의 독립 모의 결제도 확인한 후 신규 QA 주문을 재개합니다. Android와 iPhone 실기기 확인을 마치고 두 QA 서비스와 롤백 계획 모두 기능 브랜치에 의존하지 않는지 확인한 뒤 브랜치 정리를 검토합니다.
+
+문제가 생기면 신규 주문을 잠시 멈추고 확인된 이전 QA Vercel Production 배포와 이전 Render 배포 SHA로 관련 서비스를 되돌립니다. 브랜치 설정 때문에 배포가 다시 시작되지 않는지 확인합니다. 이전 Render 코드는 같은 영속 디스크를 사용하며, DB를 이전 시점으로 복원하기 전에 미확정 거래를 같은 브라우저에서 대조합니다. 앱과 서버의 HTTPS 주소 및 쿠키는 변경하지 않습니다. [Vercel 롤백](https://vercel.com/docs/deployments/instant-rollback) · [Render 배포와 자동 배포 설정](https://render.com/docs/deploys) · [Render 롤백](https://render.com/docs/rollbacks)
 
 ## 공유 전 통합 검증
 

@@ -32,9 +32,10 @@ export function qaRoutes(origin: string, upstream: string) {
 const origin = process.env.LINK_QA_ORIGIN ?? '';
 const upstream = process.env.LINK_QA_RENDER_ORIGIN ?? '';
 const routes = qaRoutes(origin, upstream);
+const qaBranches = ['main', 'feature/kakaopay-test-payment'];
 // A Git Preview, another project, or missing Vercel system metadata must never emit the QA entry point.
 if (process.env.VERCEL_ENV !== 'production' ||
-    process.env.VERCEL_GIT_COMMIT_REF !== 'feature/kakaopay-test-payment' ||
+    !qaBranches.includes(process.env.VERCEL_GIT_COMMIT_REF ?? '') ||
     'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL !== origin)
   throw new Error('The QA build requires the dedicated Vercel Production branch and domain');
 

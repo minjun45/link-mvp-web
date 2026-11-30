@@ -13,7 +13,7 @@ npm.cmd run dev
 
 브라우저에서 [로컬 개발 주소](http://127.0.0.1:5173/)를 엽니다. 같은 네트워크의 휴대폰에서 화면을 확인하려면 `npm.cmd run dev -- --host 0.0.0.0`으로 실행하고 PC의 LAN 주소와 포트 `5173`에 접속합니다.
 
-외부 QA 환경은 [Vercel·Render 배포 안내](docs/external-qa.md)를 참고하세요.
+배포 전환을 마치면 개발 브랜치는 `main`에서 만들고 기존 PR 흐름으로 검토합니다. 기존 Vercel은 `npm run build`로 Render와 독립된 모의 결제를 배포합니다. QA Vercel은 `npm run qa:vercel`로 카카오페이 테스트 결제 화면을 배포하고 Render는 `npm run qa:render`로 QA API를 실행합니다. 전환 전에는 두 QA 서비스가 기능 브랜치를 사용합니다. [Vercel·Render 배포 안내](docs/external-qa.md)
 
 ### 기존 주문 화면에서 카카오페이 테스트
 

@@ -13,6 +13,14 @@ import type {
 import { KAKAO_TEST_ORIGIN, KAKAO_TEST_PROVIDER } from './types';
 import { defaults, initialOptions, quote, fromOrder, unit, sameQuote, paymentMatchesRequest } from './domain';
 import { matchesQuoteItems, orderHistoryKey, restoreSnapshot } from './savedData';
+
+/** 이/가 for a Korean word, by whether its last syllable has a final consonant. */
+export function subject(word: string): string {
+  const last = word.trim().slice(-1).charCodeAt(0);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 ? '이' : '가';
+  return '이';
+}
+
 export const settings: Settings = {
   dark: false,
   contrast: false,
@@ -409,7 +417,11 @@ export function reduce(s: State, a: Action): State {
         const kind = s.discovery === 'demo' ? '데모 매장' : '매장';
         let result = `${kind}을 찾지 못했어요.`;
         if (a.stores.length === 1)
-          result = `${kind} 1곳을 찾았어요. ${a.stores[0].name}의 정보를 확인해 주세요.`;
+          // Chrome's device chooser never says which device is selected, so
+          // name the beacon and the store as soon as the chooser closes.
+          result = s.discovery === 'ble'
+            ? `${a.stores[0].beaconName}, ${a.stores[0].name}${subject(a.stores[0].name)} 선택됐어요. 이 매장이 맞는지 확인해 주세요.`
+            : `${kind} 1곳을 찾았어요. ${a.stores[0].name}의 정보를 확인해 주세요.`;
         else if (a.stores.length > 1)
           result = `${kind} ${a.stores.length}곳을 찾았어요. 매장을 선택해 주세요.`;
         return {
