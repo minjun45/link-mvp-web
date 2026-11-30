@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { initial, reduce, snapshot } from '../src/core/flow';
+import { initial, reduce, snapshot, subject } from '../src/core/flow';
 import { defaults, quote, sameQuote } from '../src/core/domain';
 import type { State, Order, Payment, Product } from '../src/core/types';
 import catalog from '../src/data/catalog.json';
@@ -99,10 +99,16 @@ test('discovery announces zero, one and multiple results for the selected discov
     const kind = demo ? '데모 매장' : '매장';
     expect(reduce(scan, { type: 'FOUND', stores: [] }).message).toBe(`${kind}을 찾지 못했어요.`);
     expect(reduce(scan, { type: 'FOUND', stores: [stores[0]] }).message)
-      .toBe(`${kind} 1곳을 찾았어요. ${stores[0].name}의 정보를 확인해 주세요.`);
+      .toBe(demo
+        ? `${kind} 1곳을 찾았어요. ${stores[0].name}의 정보를 확인해 주세요.`
+        : `${stores[0].beaconName}, ${stores[0].name}${subject(stores[0].name)} 선택됐어요. 이 매장이 맞는지 확인해 주세요.`);
     expect(reduce(scan, { type: 'FOUND', stores }).message)
       .toBe(`${kind} ${stores.length}곳을 찾았어요. 매장을 선택해 주세요.`);
   }
+});
+test('subject picks 이 or 가 by the final syllable', () => {
+  expect(subject('카페 링크 KAIST점')).toBe('이');
+  expect(subject('링크 베이커리')).toBe('가');
 });
 test('09: store confirmation loads menu; history offers reorder only for that store', () => {
   let s = reduce(menu(), { type: 'CONFIRM_STORE' });
