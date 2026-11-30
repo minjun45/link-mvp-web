@@ -536,8 +536,8 @@ export default function App() {
     case 'BLE_GUIDE':
       body = (
         <>
-          {subtitle('‘기기 선택 창 열기’를 누른 뒤, 목록에서 방문한 매장의 기기를 선택해 주세요. 다음 화면에서 매장 이름과 주소를 확인할 수 있어요.')}
-          {subtitle('어떤 기기를 골라야 할지 모르겠다면 창을 닫고 ‘매장 이름으로 찾기’를 눌러 주세요.')}
+          {subtitle('목록에서 매장 기기(예: LINK-KAIST)를 고른 뒤, 아래 ‘페어링’ 버튼을 눌러 주세요.')}
+          {subtitle('‘선택됨’은 읽히지 않지만, 연결되면 고른 매장을 바로 알려 드려요.')}
         </>
       );
       primary = {
@@ -789,6 +789,11 @@ export default function App() {
     case 'V5-03':
       primary = store ? { label: '이 매장에서 주문', run: () => d({ type: 'CONFIRM_STORE' }) } : undefined;
       body = store ? (
+        <>
+          {/* Right under the title, so the chosen beacon is read even if the
+              announcement was cut off when focus moved to the title. */}
+          {s.discovery === 'ble' && s.found.length === 1 &&
+            subtitle(`선택한 기기: ${store.beaconName}`)}
           <Card compact>
             <InfoRow icon="store" label="매장" value={store.name} />
             <InfoRow heading icon="pin" label="주소" value={store.address} />
@@ -806,6 +811,7 @@ export default function App() {
               value={store.wait ? `앞 주문 ${store.wait.ordersAhead}건 · 약 ${store.wait.minutes}분` : '매장에서 확인해 주세요'}
             />
           </Card>
+        </>
       ) : (
         <T>매장을 다시 선택해 주세요.</T>
       );
