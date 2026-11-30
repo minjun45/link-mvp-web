@@ -1,18 +1,19 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
-import type { Product, State } from '../src/core/types';
+import { KAKAO_TEST_ORIGIN, KAKAO_TEST_PROVIDER, type Product, type State } from '../src/core/types';
 import { initial } from '../src/core/flow';
-import { defaults } from '../src/core/domain';
+import { defaults, quote } from '../src/core/domain';
 import catalog from '../src/data/catalog.json';
 import App from '../App';
 import { Icon, Photo } from '../src/ui/figma';
 
-const mock = vi.hoisted(() => ({ state: null as State | null, listening: false }));
+const mock = vi.hoisted(() => ({ state: null as State | null, listening: false, kakaoCheckStatus: 'idle' }));
 vi.mock('../src/services/useApp', () => ({
   useApp: () => ({
     s: mock.state, dispatch: vi.fn(), busy: false, listening: mock.listening, speak: vi.fn(),
     discover: vi.fn(), voiceSearch: vi.fn(), cancelVoiceSearch: vi.fn(), complete: vi.fn(), finishPickup: vi.fn(),
+    kakaoCheckStatus: mock.kakaoCheckStatus, checkKakaoPayment: vi.fn(), returnKakaoToCart: vi.fn(),
   }),
 }));
 vi.mock('../src/native/browserDevice', () => ({ canChooseBeacon: () => true }));
@@ -21,10 +22,126 @@ const products = catalog.menu as Product[];
 const store = { stores: catalog.stores, storeId: catalog.stores[0].id, products };
 const product = (name: string) => products.find(p => p.name === name)!;
 
-function render(flow: State['flow'], extra: Partial<State> = {}) {
+function render(flow: State['flow'], extra: Partial<State> = {}, kakaoCheckStatus = 'idle') {
+  mock.kakaoCheckStatus = kakaoCheckStatus;
   mock.state = { ...initial, ...store, flow, ...extra };
   return renderToStaticMarkup(<App />);
 }
+
+test('integrated KakaoPay uses the existing checkout screen and leaves START unchanged', () => {
+  expect(render('START', { kakaoTest: true })).toEqual(render('START', { kakaoTest: false }));
+  const line = { id: 'kakao-line', productId: products[0].id, options: defaults(products[0]), quantity: 2 };
+  const receipt = quote(catalog.stores[0], products, [line]);
+  const payment = {
+    id: 'kakao-payment', provider: KAKAO_TEST_PROVIDER, state: 'ready' as const, snapshot: receipt,
+    redirect: KAKAO_TEST_ORIGIN + '/checkout/kakao-payment',
+  };
+  const html = render('PAYMENT_EXTERNAL', {
+    payment: { ...payment, connection: { mode: KAKAO_TEST_PROVIDER, serverUrl: KAKAO_TEST_ORIGIN } },
+  });
+  expect(html).toContain('실제로 돈이 청구되지 않아요.');
+  expect(html).toContain(receipt.total.toLocaleString('ko-KR') + '원');
+  expect(html).toContain('카카오페이 결제하기');
+  expect(html).toMatch(/role="status"[^>]*>[^>]*<div[^>]*>카카오페이 결제창에서 결제를 진행해 주세요/);
+  expect(html).toContain('결제 결과 확인');
+  expect(html).not.toMatch(/테스트 결제 완료|실패 상황 체험|시간 초과 체험/);
+  expect(render('PAYMENT_EXTERNAL', { payment: { ...payment, provider: 'offline' } })).toContain('테스트 결제 완료');
+});
+
+test('mobile checkout describes the app switch, keeps one status message and omits the unavailable action', () => {
+  const product = products[0];
+  const receipt = quote(catalog.stores[0], products, [{ id: 'item', productId: product.id, options: defaults(product), quantity: 1 }]);
+  const payment = {
+    id: 'mobile-test', provider: KAKAO_TEST_PROVIDER, state: 'ready' as const, snapshot: receipt,
+    connection: { mode: KAKAO_TEST_PROVIDER, serverUrl: KAKAO_TEST_ORIGIN } as const,
+    redirect: KAKAO_TEST_ORIGIN + '/checkout/mobile-test', checkoutAvailable: { pc: true, mobile: false },
+  };
+  vi.stubGlobal('navigator', { userAgent: 'iPhone' });
+  try {
+    const html = render('PAYMENT_EXTERNAL', { payment });
+    expect(html).toContain('주문하던 브라우저로 돌아와 주세요.');
+    expect(html.match(/이 기기에서 카카오페이 결제창을 열 수 없어요/g)).toHaveLength(1);
+    expect(html).not.toContain('카카오페이 결제하기');
+    expect(html).toContain('결제 결과 확인');
+    expect(html).not.toContain('QR');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('announces distinct checking, unchanged and unavailable results without offering a new payment', () => {
+  const line = { id: 'kakao-line', productId: products[0].id, options: defaults(products[0]), quantity: 1 };
+  const receipt = quote(catalog.stores[0], products, [line]);
+  const payment = {
+    id: 'old-preparation', provider: KAKAO_TEST_PROVIDER, state: 'review' as const, snapshot: receipt,
+    connection: { mode: KAKAO_TEST_PROVIDER, serverUrl: KAKAO_TEST_ORIGIN } as const,
+    checkoutAvailable: { pc: false, mobile: false },
+  };
+  const html = render('P02-V', { payment }, 'checking');
+  expect(html).toMatch(/<h1[^>]*aria-live="polite">결제 결과를 확인하고 있어요<\/h1>/);
+  expect(html).toContain('잠시만 기다려 주세요.');
+  expect(html).not.toMatch(/결제 결과 다시 확인|다시 결제하기|장바구니로 돌아가기/);
+  for (const mode of ['checked', 'unavailable']) {
+    const uncertain = render('P02-V', { payment }, mode);
+    expect(uncertain).toMatch(/<h1[^>]*>아직 결제 결과를 확인하지 못했어요<\/h1>/);
+    expect(uncertain).toContain('중복 결제를 막기 위해 결제 결과를 먼저 확인해 주세요.');
+    expect(uncertain).toMatch(/<button[^>]*>[\s\S]*?결제 결과 다시 확인[\s\S]*?<\/button>/);
+    expect(uncertain).not.toMatch(/이 기기에서|아직 결제하지 않았어요|결제 계속하기|장바구니로 돌아가기/);
+  }
+  const oldReady = { ...payment, state: 'ready' as const, redirect: KAKAO_TEST_ORIGIN + '/checkout/old-preparation' };
+  expect(render('P02-V', { payment: oldReady, error: '서버 연결을 확인해 주세요.' }, 'unavailable'))
+    .not.toContain('아직 결제하지 않았어요');
+});
+
+test('confirmed unpaid checkout presents only actions supported by the verified transaction', () => {
+  const payment = {
+    id: 'ready-kakao', provider: KAKAO_TEST_PROVIDER, state: 'ready' as const,
+    snapshot: quote(catalog.stores[0], products, [{ id: 'line', productId: products[0].id, options: defaults(products[0]), quantity: 2 }]),
+    connection: { mode: KAKAO_TEST_PROVIDER, serverUrl: KAKAO_TEST_ORIGIN } as const,
+    redirect: KAKAO_TEST_ORIGIN + '/checkout/ready-kakao', cartReturnAvailable: true,
+  };
+  const external = render('PAYMENT_EXTERNAL', { payment });
+  expect(external).toContain('카카오페이 결제하기');
+  expect(external).toContain('장바구니로 돌아가기');
+  expect(external).not.toContain('결제 결과 확인');
+  const verified = render('P02-V', { payment }, 'checked');
+  expect(verified).toMatch(/<h1[^>]*>아직 결제하지 않았어요<\/h1>/);
+  expect(verified).toContain('결제 계속하기');
+  expect(verified).toContain('장바구니로 돌아가기');
+  expect(verified).not.toMatch(/결제 결과 다시 확인|기존 결제 이어하기|결제 중단하기/);
+  const withoutLink = render('P02-V', { payment: { ...payment, state: 'review', redirect: null } }, 'checked');
+  expect(withoutLink).toContain('아직 결제하지 않았어요');
+  expect(withoutLink).toContain('장바구니로 돌아가기');
+  expect(withoutLink).not.toContain('결제 계속하기');
+  const olderServer = render('P02-V', { payment: { ...payment, cartReturnAvailable: undefined } }, 'checked');
+  expect(olderServer).toContain('결제 계속하기');
+  expect(olderServer).not.toContain('장바구니로 돌아가기');
+  expect(render('P02-V', { payment }, 'idle')).not.toContain('장바구니로 돌아가기');
+});
+
+test('preparation failure explains what happened and offers the cart without a blind retry', () => {
+  const line = { id: 'kakao-line', productId: products[0].id, options: defaults(products[0]), quantity: 1 };
+  const receipt = quote(catalog.stores[0], products, [line]);
+  const payment = {
+    id: 'old-preparation', provider: KAKAO_TEST_PROVIDER, state: 'failed' as const, snapshot: receipt,
+    connection: { mode: KAKAO_TEST_PROVIDER, serverUrl: KAKAO_TEST_ORIGIN } as const,
+    failureReason: 'preparation' as const,
+  };
+  const html = render('P02-F', { payment, cart: [line] });
+  expect(html).toContain('카카오페이 결제창을 준비하지 못했어요.');
+  expect(html).toContain('장바구니로 돌아가기');
+  expect(html).not.toMatch(/이 기기에서|다시 결제하기/);
+});
+
+test('an incompletely pinned Kakao checkout cannot fall back to the legacy new-tab button', () => {
+  const line = { id: 'kakao-line', productId: products[0].id, options: defaults(products[0]), quantity: 1 };
+  const payment = {
+    id: 'unbound-kakao-payment', provider: KAKAO_TEST_PROVIDER, state: 'ready' as const,
+    snapshot: quote(catalog.stores[0], products, [line]), redirect: KAKAO_TEST_ORIGIN + '/checkout/unbound-kakao-payment',
+  };
+  const html = render('PAYMENT_EXTERNAL', { payment });
+  expect(html).not.toMatch(/새 탭에서|결제 창 열기|카카오페이 결제하기|테스트 결제 완료/);
+});
 
 test('menu search field is named by its purpose and shows its example as a native placeholder', () => {
   const html = render('V5-05');
@@ -244,6 +361,14 @@ test('a locked payment keeps recovery instructions visible and cannot resume or 
   expect(html).toContain('기존 결제 내역을 확인');
   expect(html).not.toContain('결제 결과 다시 확인');
   expect(html).not.toContain('기존 결제 이어하기');
+});
+
+test('provides one main landmark containing the title on entry, payment and pickup screens', () => {
+  for (const flow of ['START', 'P02-V', 'V5-13'] as const) {
+    const html = render(flow);
+    expect(html.match(/role="main"/g)).toHaveLength(1);
+    expect(html).toMatch(/role="main"[^>]*>[\s\S]*?<h1[\s>]/);
+  }
 });
 
 test('menu pagination names the actual remaining count', () => {

@@ -1,5 +1,6 @@
 import type {
   State,
+  Connection,
   Snapshot,
   Store,
   Product,
@@ -9,8 +10,9 @@ import type {
   Settings,
   Flow,
 } from './types';
+import { KAKAO_TEST_ORIGIN, KAKAO_TEST_PROVIDER } from './types';
 import { defaults, initialOptions, quote, fromOrder, unit, sameQuote, paymentMatchesRequest } from './domain';
-import { matchesQuoteItems, restoreSnapshot } from './savedData';
+import { matchesQuoteItems, orderHistoryKey, restoreSnapshot } from './savedData';
 
 /** 이/가 for a Korean word, by whether its last syllable has a final consonant. */
 export function subject(word: string): string {
@@ -34,6 +36,7 @@ export const initial: State = {
   cart: [],
   history: {},
   flow: 'BOOT',
+  kakaoTest: false,
   recoveryRequired: false,
   storageNotice: '',
   orderStatusChecked: true,
@@ -59,10 +62,40 @@ export const initial: State = {
   notice: '',
   revision: 0,
 };
+export function catalogConnection(state: State): Connection {
+  const { mode, serverUrl } = state.settings;
+  if (state.kakaoTest && (state.discovery === 'demo' || mode === 'local'))
+    return { mode: KAKAO_TEST_PROVIDER, serverUrl: state.kakaoOrigin ?? KAKAO_TEST_ORIGIN };
+  return mode === 'server' ? { mode, serverUrl } : { mode };
+}
+
+function kakaoRetryConnection(state: State) {
+  const connection = state.payment?.connection;
+  if (state.kakaoTest && connection?.mode === KAKAO_TEST_PROVIDER &&
+      connection.serverUrl === (state.kakaoOrigin ?? KAKAO_TEST_ORIGIN) &&
+      state.payment && ['cancelled', 'failed', 'expired'].includes(state.payment.state))
+    return connection;
+}
+
+export function lastOrderForStore(state: State) {
+  if (!state.storeId) return;
+  return state.history[orderHistoryKey(state.storeId, catalogConnection(state))] ?? state.history[state.storeId];
+}
+
+function returnToOrderOrCart(state: State) {
+  const resumeKakaoCart = !!kakaoRetryConnection(state);
+  const cleared: State = { ...state, payment: undefined, request: undefined,
+    discovery: resumeKakaoCart ? 'demo' : state.discovery };
+  return state.order ? reduce(cleared, { type: 'OPEN_ORDER' }) : goto(cleared, 'V5-08');
+}
+
 export type Action =
   | {
       type: 'HYDRATE';
       snapshot?: unknown;
+      kakaoTest?: boolean;
+      kakaoOrigin?: string;
+      resumed?: boolean;
       stores: Store[];
       products: Product[];
     }
@@ -99,7 +132,7 @@ export type Action =
   | { type: 'STORAGE_ERROR'; message: string }
   | { type: 'ACCEPT_CHANGED' }
   | { type: 'PAYMENT_READY'; payment: Payment }
-  | { type: 'PAYMENT_RESULT'; payment: Payment; order?: Order; error?: string }
+  | { type: 'PAYMENT_RESULT'; payment: Payment; order?: Order; error?: string; returnToCart?: boolean; revision?: number }
   | { type: 'RETRY_PAYMENT' }
   | { type: 'RETRY_CHECKOUT'; key: string }
   | { type: 'ORDER_UPDATED'; order: Order }
@@ -265,6 +298,9 @@ export function reduce(s: State, a: Action): State {
         return {
           ...initial,
           ...saved,
+          kakaoTest: a.kakaoTest === true,
+          ...(a.kakaoOrigin ? { kakaoOrigin: a.kakaoOrigin } : {}),
+          revision: a.resumed ? s.revision + 1 : 0,
           stores: a.stores,
           products: a.products,
           recoveryRequired,
@@ -372,7 +408,7 @@ export function reduce(s: State, a: Action): State {
         if (s.request || s.payment || s.recoveryRequired) return goto(s, 'P02-V');
         if (s.order) return reduce(s, { type: 'OPEN_ORDER' });
         return discover(
-          a.demo && s.settings.mode !== 'local'
+          a.demo && !s.kakaoTest && s.settings.mode !== 'local'
             ? reduce(s, { type: 'SETTINGS', value: { mode: 'local' } })
             : s,
           a.demo,
@@ -426,7 +462,7 @@ export function reduce(s: State, a: Action): State {
       }
       case 'MENU_LOADED':
         return {
-          ...goto(s, s.history[s.storeId!] ? 'V5-R1' : entryMenu(a.products)),
+          ...goto(s, lastOrderForStore(s) ? 'V5-R1' : entryMenu(a.products)),
           products: a.products,
           category: a.products[0]?.category || '',
         };
@@ -476,7 +512,7 @@ export function reduce(s: State, a: Action): State {
         const line = a.lineId
           ? s.cart.find(l => l.id === a.lineId)
           : a.recent
-          ? s.history[s.storeId!]?.snapshot.items.find(
+          ? lastOrderForStore(s)?.snapshot.items.find(
               l => l.productId === p.id,
             )
           : undefined;
@@ -612,12 +648,12 @@ export function reduce(s: State, a: Action): State {
         if (s.order && !s.request && !s.payment) return reduce(s, { type: 'OPEN_ORDER' });
         if (a.type === 'RETRY_CHECKOUT') {
           const terminal = (s.flow === 'P02-C' && s.payment?.state === 'cancelled') ||
-            (s.flow === 'P02-F' && s.payment?.state === 'failed');
+            (s.flow === 'P02-F' && s.payment?.state === 'failed' && s.payment.failureReason !== 'preparation');
           if (!terminal || s.order) return s;
         } else if (s.request || s.payment) {
           return ['V5-09', 'PAYMENT_EXTERNAL', 'P02-V'].includes(s.flow) ? s : goto(s, 'P02-V');
         }
-        const cart = a.type === 'CHECKOUT' && a.reorder ? fromOrder(s.history[s.storeId!]) : s.cart;
+        const cart = a.type === 'CHECKOUT' && a.reorder ? fromOrder(lastOrderForStore(s)!) : s.cart;
         const expected = quote(
           s.stores.find(x => x.id === s.storeId),
           s.products,
@@ -628,6 +664,7 @@ export function reduce(s: State, a: Action): State {
           payment: undefined,
           cart,
           request: {
+            connection: (a.type === 'RETRY_CHECKOUT' ? kakaoRetryConnection(s) : undefined) ?? catalogConnection(s),
             key: a.key,
             storeId: s.storeId!,
             items: cart.map(l => ({ ...l, options: { ...l.options } })),
@@ -683,11 +720,16 @@ export function reduce(s: State, a: Action): State {
             order: a.order,
             queuedOrders: queued.length ? queued : undefined,
             orderStatusChecked: true,
-            history: { ...s.history, [a.order.snapshot.storeId]: a.order },
+            history: { ...s.history, [orderHistoryKey(a.order.snapshot.storeId, a.order.connection)]: a.order },
             cart: unchanged ? [] : s.cart,
             signal: 'success',
           };
         }
+        const kakao = p.connection?.mode === KAKAO_TEST_PROVIDER;
+        if (kakao && (p.returnedToCart || a.returnToCart) &&
+            ['cancelled', 'failed', 'expired'].includes(p.state) && !p.orderId &&
+            paymentMatchesRequest(p, s.request))
+          return returnToOrderOrCart({ ...s, payment: p });
         const flow =
           p.state === 'cancelled'
             ? 'P02-C'
@@ -695,7 +737,13 @@ export function reduce(s: State, a: Action): State {
             ? 'P02-F'
             : p.state === 'expired'
             ? 'P02-T'
-            : 'P02-V';
+            : kakao && p.state === 'ready' && !a.error && s.flow === 'PAYMENT_EXTERNAL' ? 'PAYMENT_EXTERNAL' : 'P02-V';
+        if (kakao && s.flow === flow && s.payment?.state === p.state && s.payment.redirect === p.redirect &&
+            s.payment.orderId === p.orderId && s.payment.failureReason === p.failureReason &&
+            s.payment.cartReturnAvailable === p.cartReturnAvailable &&
+            s.payment.checkoutAvailable?.pc === p.checkoutAvailable?.pc &&
+            s.payment.checkoutAvailable?.mobile === p.checkoutAvailable?.mobile && s.error === (a.error ?? ''))
+          return s;
         return {
           ...(s.flow === flow ? s : goto(s, flow)),
           payment: p,
@@ -709,8 +757,7 @@ export function reduce(s: State, a: Action): State {
       }
       case 'RETRY_PAYMENT': {
         if (!['P01-E2', 'P02-C', 'P02-F', 'P02-T'].includes(s.flow) || s.recoveryRequired) return s;
-        const cleared = { ...s, payment: undefined, request: undefined };
-        return s.order ? reduce(cleared, { type: 'OPEN_ORDER' }) : goto(cleared, 'V5-08');
+        return returnToOrderOrCart(s);
       }
       case 'OPEN_ORDER':
         if (!s.order || s.request || s.payment || s.recoveryRequired) return s;
@@ -753,7 +800,6 @@ export function reduce(s: State, a: Action): State {
           ...(connection
             ? {
                 cart: [],
-                history: {},
                 storeId: undefined,
                 order: undefined,
                 returnTo: 'START',
@@ -773,7 +819,10 @@ export function reduce(s: State, a: Action): State {
     };
   }
 }
-export function snapshot(s: State): Snapshot {
+export function snapshot(s: Snapshot): Snapshot {
+  // Checkout eligibility expires with the provider lookup and must be checked again after a reload.
+  const payment = s.payment && { ...s.payment };
+  if (payment) delete payment.cartReturnAvailable;
   return {
     onboarded: s.onboarded,
     settings: s.settings,
@@ -781,7 +830,7 @@ export function snapshot(s: State): Snapshot {
     cart: s.cart,
     history: s.history,
     request: s.request,
-    payment: s.payment,
+    payment,
     order: s.order,
     queuedOrders: s.queuedOrders,
   };
