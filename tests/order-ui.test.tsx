@@ -402,3 +402,27 @@ test('listening offers an explicit voice cancellation and one status announcemen
     mock.listening = false;
   }
 });
+
+test('a missing option is announced as an alert and tied to its option group', () => {
+  const coffee = product('아메리카노');
+  const html = render('V5-06', {
+    productId: coffee.id,
+    error: '온도 옵션을 선택해 주세요.',
+    missingGroup: 'temperature',
+  });
+  expect(html).toMatch(/role="alert"><span>온도 옵션을 선택해 주세요\.<\/span>/);
+  expect(html).toMatch(/aria-describedby="group-temperature-error"/);
+  expect(html).toMatch(/id="group-temperature-error"[^>]*>먼저 선택해 주세요\./);
+});
+
+test('the cart shows what was deleted above the list, not at the end or in the status region', () => {
+  const coffee = product('아메리카노');
+  const message = '초콜릿 쿠키 2개를 삭제했어요. 장바구니에 1종류 남았어요.';
+  const html = render('V5-08', {
+    cart: [{ id: 'a', productId: coffee.id, quantity: 1, options: defaults(coffee) }],
+    message,
+  });
+  expect(html).toMatch(new RegExp(`id="cart-message"[^>]*>${message}`));
+  expect(html.indexOf('id="cart-message"')).toBeLessThan(html.indexOf(coffee.name, html.indexOf('id="cart-message"')));
+  expect(html.match(new RegExp(message, 'g'))).toHaveLength(1);
+});

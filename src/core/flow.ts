@@ -60,6 +60,7 @@ export const initial: State = {
   error: '',
   message: '',
   notice: '',
+  errorSeq: 0,
   revision: 0,
 };
 export function catalogConnection(state: State): Connection {
@@ -564,6 +565,7 @@ export function reduce(s: State, a: Action): State {
           return {
             ...s,
             error: `${p.options[s.step].name} 옵션을 선택해 주세요.`,
+            errorSeq: s.errorSeq + 1,
           };
         return s.returnReview || s.step >= p.options.length - 1
           ? goto(s, 'V5-M4')
@@ -584,6 +586,7 @@ export function reduce(s: State, a: Action): State {
           return {
             ...s,
             error: `${m.name} 옵션을 선택해 주세요.`,
+            errorSeq: s.errorSeq + 1,
             missingGroup: m.id,
           };
         const line = {
@@ -601,7 +604,11 @@ export function reduce(s: State, a: Action): State {
           ? s.cart.map(x => (x.id === s.editId ? line : x))
           : [...s.cart, line];
         if (cart.length > 30)
-          return { ...s, error: '한 번에 최대 30종류를 담을 수 있어요.' };
+          return {
+            ...s,
+            error: '한 번에 최대 30종류를 담을 수 있어요.',
+            errorSeq: s.errorSeq + 1,
+          };
         return {
           ...(s.editId
             ? { ...goto(s, 'V5-08'), backStack: s.backStack.slice(0, -1) }
@@ -615,13 +622,24 @@ export function reduce(s: State, a: Action): State {
           signal: 'selected',
         };
       }
-      case 'REMOVE':
+      case 'REMOVE': {
+        // Say which menu went and what is left, so the list need not be read
+        // again. The count left changes each time, so every removal is new
+        // text for the status region and is announced.
+        const removed = s.cart.find(x => x.id === a.id);
+        const cart = s.cart.filter(x => x.id !== a.id);
+        const name = s.products.find(p => p.id === removed?.productId)?.name;
         return {
           ...s,
-          cart: s.cart.filter(x => x.id !== a.id),
-          message: '메뉴를 삭제했어요.',
+          cart,
+          message: removed && name
+            ? `${name} ${removed.quantity}${counted(s.products, removed.productId)} 삭제했어요. ${
+                cart.length ? `장바구니에 ${cart.length}종류 남았어요.` : '장바구니가 비었어요.'
+              }`
+            : '메뉴를 삭제했어요.',
           notice: '',
         };
+      }
       case 'CART_QUANTITY': {
         const cart = s.cart.map(x =>
           x.id === a.id
@@ -636,6 +654,8 @@ export function reduce(s: State, a: Action): State {
         return {
           ...s,
           cart,
+          // An earlier "… 삭제했어요." above the list no longer applies.
+          message: '',
           notice:
             line && product
               ? `${product.name} ${line.quantity}${unit(s.products, [product.id])}`

@@ -86,12 +86,14 @@ export default function App() {
           muted: s.settings.dark ? '#FFFFFF' : '#111111',
         }
       : {}),
-    scale: s.settings.large ? 1 : 0.9,
+    // 큰 글씨 is 150% of the default size (2nd QA: the old 111% was hardly
+    // noticeable).
+    scale: s.settings.large ? 1.35 : 0.9,
     contrast: s.settings.contrast,
-    // About 300px of layout width per 100% text size: phones at 150%+ zoom,
-    // or a small phone with 큰 글씨. Text squeezed between icons there broke
+    // About 300px of layout width per default text size: phones at 150%+
+    // zoom, and phones with 큰 글씨. Text squeezed between icons there broke
     // after every letter or two.
-    compact: width < (s.settings.large ? 333 : 300) * fontScale,
+    compact: width < 300 * (s.settings.large ? 1.5 : 1) * fontScale,
   };
   const { alert, helpCard, dialog } = useAppDialog(theme);
   const entryScreen = ['START', 'BLE_GUIDE', 'V5-01', 'V5-01e', 'V5-02', 'V5-02e', 'V5-02s', 'V5-03', 'V5-04'].includes(s.flow);
@@ -247,6 +249,20 @@ export default function App() {
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
     el.focus({ preventScroll });
   };
+  // Deleting a cart line removes its 삭제 button, which held focus. Focus
+  // goes to the message above the list instead ("아메리카노 1잔을
+  // 삭제했어요. 장바구니에 1종류 남았어요."), so it is read right away and the
+  // next swipe continues with the list.
+  const focusCartMessage = useRef(false);
+  const removeLine = (id: string) => {
+    focusCartMessage.current = true;
+    d({ type: 'REMOVE', id });
+  };
+  useEffect(() => {
+    if (!focusCartMessage.current) return;
+    focusCartMessage.current = false;
+    focusOnce(document.getElementById('cart-message'));
+  });
   // The category bar of a grouped menu jumps to a group, every time it is
   // pressed. Focus goes to the group's heading, so a screen reader continues
   // reading from there instead of from the bar.
@@ -445,13 +461,16 @@ export default function App() {
             `group-${g.id}`,
           )}
           {s.missingGroup === g.id && (
-            <T style={{ color: theme.danger }}>먼저 선택해 주세요.</T>
+            <T nativeID={`group-${g.id}-error`} style={{ color: theme.danger }}>
+              먼저 선택해 주세요.
+            </T>
           )}
           {/* Named by the heading above, so the name is not written twice. */}
           <View
             style={st.stack}
             accessibilityRole="radiogroup"
             aria-labelledby={`group-${g.id}`}
+            aria-describedby={s.missingGroup === g.id ? `group-${g.id}-error` : undefined}
           >
           {g.choices.map(c => {
             const temperature =
@@ -1218,6 +1237,7 @@ export default function App() {
               <InfoRow icon="bag" label="담은 메뉴" value={`${s.cart.length}종류 · 총 ${cartCount}${cartUnit}`} />
             </Card>
           )}
+          {!!s.message && <T nativeID="cart-message">{s.message}</T>}
           {!s.cart.length && (
             <Card>
               <T>아직 담은 메뉴가 없어요.</T>
@@ -1284,7 +1304,7 @@ export default function App() {
                     appearance="compact"
                     label="삭제"
                     hint="이 메뉴를 장바구니에서 삭제"
-                    onPress={() => d({ type: 'REMOVE', id: l.id })}
+                    onPress={() => removeLine(l.id)}
                   />
                 </View>
               </View>
@@ -1736,7 +1756,7 @@ export default function App() {
       ? 'check'
       : undefined;
   const screenMessage =
-    s.flow === 'P02-V' || s.flow === 'V5-05c' ? '' : s.message;
+    s.flow === 'P02-V' || s.flow === 'V5-05c' || s.flow === 'V5-08' ? '' : s.message;
   // Waiting screens do not take focus (see above), so say what is happening.
   // Not while the browser's Bluetooth chooser is open on top of the page.
   const waitingStatus = ['V5-04', 'V5-09'].includes(s.flow) ? title :
@@ -1747,13 +1767,27 @@ export default function App() {
     (s.flow === 'V5-12' && app.busy);
   const showStaffHelp = s.settings.staffHelp && s.flow !== 'V5-13';
   const alertText = s.error === 'CHANGE_STORE' || kakaoPaymentScreen ? '' : s.error || s.storageNotice;
+  // iPhone VoiceOver does not repeat an alert whose words have not changed,
+  // even when its element is replaced (2nd 담기 press without an option was
+  // silent). So every error first empties the region, then puts the words
+  // back a moment later, with an unspoken no-break space every other time.
+  const [alertShown, setAlertShown] = useState(alertText);
+  useEffect(() => {
+    setAlertShown('');
+    if (!alertText) return;
+    const timer = window.setTimeout(
+      () => setAlertShown(alertText + (s.errorSeq % 2 ? '\u00a0' : '')),
+      100,
+    );
+    return () => window.clearTimeout(timer);
+  }, [alertText, s.errorSeq]);
   const statusMessage = app.listening
     ? '듣고 있어요. 찾을 이름을 말해 주세요.'
     : searchStatus || waitingStatus || s.notice || screenMessage;
   return (
     <ThemeContext.Provider value={theme}>
       <div className="visually-hidden" role="alert">
-        {alertText}
+        <span>{alertShown}</span>
       </div>
       <div className="visually-hidden" role="status">
         {statusMessage || (typingScreen === screenKey && !s.error && !s.spokenQuery && typedResultMessage &&

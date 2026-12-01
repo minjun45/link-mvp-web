@@ -348,7 +348,38 @@ test('quantity changes are announced with the right unit; leaving the screen or 
   expect(s.notice).toBe(`${p.name} 2잔`);
   s = reduce(s, { type: 'REMOVE', id: 'one' });
   expect(s.notice).toBe('');
-  expect(s.message).toBe('메뉴를 삭제했어요.');
+  expect(s.message).toBe(`${p.name} 2잔을 삭제했어요. 장바구니가 비었어요.`);
+});
+test('deleting says which menu went and how many are left, so each removal is announced', () => {
+  const cookie = menu().products.find(x => x.id === 'cookie')!;
+  let s: State = {
+    ...cart(),
+    flow: 'V5-08',
+    cart: [
+      ...cart().cart,
+      { id: 'two', productId: cookie.id, quantity: 2, options: {} },
+      { id: 'three', productId: cookie.id, quantity: 2, options: {} },
+    ],
+  };
+  s = reduce(s, { type: 'REMOVE', id: 'two' });
+  expect(s.message).toBe(`${cookie.name} 2개를 삭제했어요. 장바구니에 2종류 남았어요.`);
+  const first = s.message;
+  s = reduce(s, { type: 'REMOVE', id: 'three' });
+  expect(s.message).toBe(`${cookie.name} 2개를 삭제했어요. 장바구니에 1종류 남았어요.`);
+  expect(s.message).not.toBe(first);
+  // A later quantity change does not keep the old message above the list.
+  s = reduce(s, { type: 'CART_QUANTITY', id: 'one', delta: 1 });
+  expect(s.message).toBe('');
+});
+test('pressing 담기 again without the option counts as a new error, so it is announced again', () => {
+  let s = reduce(menu(), { type: 'SELECT_PRODUCT', id: p.id });
+  s = { ...s, selected: { ...s.selected, temperature: '' } };
+  s = reduce(s, { type: 'ADD', id: 'x' });
+  expect(s.error).toBe('온도 옵션을 선택해 주세요.');
+  const seq = s.errorSeq;
+  s = reduce(s, { type: 'ADD', id: 'x' });
+  expect(s.error).toBe('온도 옵션을 선택해 주세요.');
+  expect(s.errorSeq).toBe(seq + 1);
 });
 test('order ready signals once and lets the pickup heading announce the transition', () => {
   const o = order(cart());
