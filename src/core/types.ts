@@ -210,6 +210,9 @@ export type State = Snapshot & {
   message: string;
   /** Read by screen readers only (status region), e.g. a new quantity. */
   notice: string;
+  /** Counts errors from a repeated action (pressing 담기 again without an
+   *  option), so the same message is announced again each time. */
+  errorSeq: number;
   missingGroup?: string;
   changed?: Quote;
   signal?: string;
